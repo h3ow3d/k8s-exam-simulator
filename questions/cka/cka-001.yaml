@@ -1,0 +1,17 @@
+id: cka-001
+title: Create a Deployment
+description: |
+  Create a Deployment named "web" in the exam namespace with the following spec:
+    - Image   : nginx:1.25
+    - Replicas: 3
+    - Label   : app=web
+
+  Example command:
+    kubectl create deployment web --image=nginx:1.25 --replicas=3
+
+validation:
+  checks:
+    - command: kubectl get deploy web -o jsonpath='{.spec.replicas}'
+      expected: "3"
+    - command: kubectl get deploy web -o jsonpath='{.spec.template.spec.containers[0].image}'
+      expected: "nginx:1.25"

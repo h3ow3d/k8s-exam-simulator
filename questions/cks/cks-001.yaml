@@ -1,0 +1,18 @@
+id: cks-001
+title: Create a ServiceAccount with No Token Auto-Mount
+description: |
+  Create a ServiceAccount named "restricted-sa" in the exam namespace with
+  automountServiceAccountToken set to false.
+
+  Example manifest (apply with kubectl apply -f):
+
+    apiVersion: v1
+    kind: ServiceAccount
+    metadata:
+      name: restricted-sa
+    automountServiceAccountToken: false
+
+validation:
+  checks:
+    - command: kubectl get serviceaccount restricted-sa -o jsonpath='{.automountServiceAccountToken}'
+      expected: "false"

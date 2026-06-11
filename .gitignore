@@ -1,0 +1,9 @@
+# Build output
+k8s-exam-simulator
+
+# Go toolchain
+*.test
+*.out
+
+# macOS
+.DS_Store

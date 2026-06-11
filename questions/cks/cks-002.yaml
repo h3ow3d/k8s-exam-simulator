@@ -1,0 +1,23 @@
+id: cks-002
+title: Create a NetworkPolicy to Deny All Ingress
+description: |
+  Create a NetworkPolicy named "deny-all-ingress" in the exam namespace that
+  denies all ingress traffic for all pods in the namespace.
+
+  Example manifest (apply with kubectl apply -f):
+
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      name: deny-all-ingress
+    spec:
+      podSelector: {}
+      policyTypes:
+      - Ingress
+
+validation:
+  checks:
+    - command: kubectl get networkpolicy deny-all-ingress -o jsonpath='{.spec.policyTypes[0]}'
+      expected: "Ingress"
+    - command: kubectl get networkpolicy deny-all-ingress -o jsonpath='{.spec.podSelector}'
+      expected: "{}"

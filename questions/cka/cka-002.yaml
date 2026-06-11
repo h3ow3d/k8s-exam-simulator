@@ -1,0 +1,17 @@
+id: cka-002
+title: Create a ConfigMap
+description: |
+  Create a ConfigMap named "app-config" in the exam namespace with the
+  following key-value pairs:
+    - ENV=production
+    - LOG_LEVEL=info
+
+  Example command:
+    kubectl create configmap app-config --from-literal=ENV=production --from-literal=LOG_LEVEL=info
+
+validation:
+  checks:
+    - command: kubectl get configmap app-config -o jsonpath='{.data.ENV}'
+      expected: "production"
+    - command: kubectl get configmap app-config -o jsonpath='{.data.LOG_LEVEL}'
+      expected: "info"
