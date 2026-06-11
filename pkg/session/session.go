@@ -20,6 +20,11 @@ type Session struct {
 	Kubeconfig      string               `json:"kubeconfig"`
 	Questions       []questions.Question `json:"questions"`
 	CurrentQuestion int                  `json:"current_question"`
+
+	// LLM fields — populated when the session was started with --llm.
+	LLMMode     bool   `json:"llm_mode,omitempty"`
+	OllamaURL   string `json:"ollama_url,omitempty"`
+	OllamaModel string `json:"ollama_model,omitempty"`
 }
 
 func sessionPath() (string, error) {

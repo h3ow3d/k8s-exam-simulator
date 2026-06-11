@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/h3ow3d/k8s-exam-simulator/pkg/kube"
+	"github.com/h3ow3d/k8s-exam-simulator/pkg/llm"
 	"github.com/h3ow3d/k8s-exam-simulator/pkg/questions"
 	"github.com/h3ow3d/k8s-exam-simulator/pkg/session"
 )
@@ -18,8 +19,11 @@ import (
 const questionsPerSession = 4
 
 var (
-	flagKubeconfig string
-	flagTrack      string
+	flagKubeconfig  string
+	flagTrack       string
+	flagLLM         bool
+	flagOllamaURL   string
+	flagOllamaModel string
 )
 
 var startCmd = &cobra.Command{
@@ -27,14 +31,21 @@ var startCmd = &cobra.Command{
 	Short: "Start a new exam session",
 	Long: `Start a new exam session.
 
-A Kubernetes namespace is created for the session and a set of random
-questions is selected from the chosen track.`,
+A Kubernetes namespace is created for the session and questions are
+selected from the chosen track.
+
+Without --llm: picks random questions from the local YAML question bank.
+With --llm   : generates an infinite stream of unique questions using a
+               local Ollama model (requires Ollama running locally).`,
 	RunE: runStart,
 }
 
 func init() {
 	startCmd.Flags().StringVar(&flagKubeconfig, "kubeconfig", defaultKubeconfig(), "path to kubeconfig file")
 	startCmd.Flags().StringVar(&flagTrack, "track", "cka", "exam track: cka, ckad, or cks")
+	startCmd.Flags().BoolVar(&flagLLM, "llm", false, "generate questions with a local Ollama LLM (infinite questions)")
+	startCmd.Flags().StringVar(&flagOllamaURL, "ollama-url", "http://localhost:11434", "Ollama base URL")
+	startCmd.Flags().StringVar(&flagOllamaModel, "model", "llama3.2", "Ollama model name")
 }
 
 func defaultKubeconfig() string {
@@ -77,27 +88,54 @@ func runStart(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	// Locate questions directory next to the binary or working directory.
-	questionsDir, err := findQuestionsDir()
-	if err != nil {
-		return err
-	}
-
-	fmt.Printf("📚 Loading questions for track %s\n", track)
-	qs, err := questions.LoadAll(questionsDir, track)
-	if err != nil {
-		return err
-	}
-	selected := questions.Pick(qs, questionsPerSession)
-
+	var selected []questions.Question
 	sess := &session.Session{
 		SessionID:       sessionID,
 		Namespace:       namespace,
 		Track:           track,
 		Kubeconfig:      flagKubeconfig,
-		Questions:       selected,
 		CurrentQuestion: 0,
 	}
+
+	if flagLLM {
+		// LLM mode: generate the first question from Ollama, more are generated on demand.
+		ollamaClient := llm.New(flagOllamaURL, flagOllamaModel)
+
+		fmt.Printf("🤖 Connecting to Ollama at %s (model: %s)\n", flagOllamaURL, flagOllamaModel)
+		pingCtx, pingCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer pingCancel()
+		if err := ollamaClient.Ping(pingCtx); err != nil {
+			return err
+		}
+
+		fmt.Printf("✨ Generating first question for track %s...\n", track)
+		genCtx, genCancel := context.WithTimeout(context.Background(), 120*time.Second)
+		defer genCancel()
+		q, err := ollamaClient.GenerateQuestion(genCtx, track)
+		if err != nil {
+			return fmt.Errorf("could not generate question: %w", err)
+		}
+		selected = []questions.Question{q}
+
+		sess.LLMMode = true
+		sess.OllamaURL = flagOllamaURL
+		sess.OllamaModel = flagOllamaModel
+	} else {
+		// Static YAML mode: pick random questions from the local question bank.
+		questionsDir, err := findQuestionsDir()
+		if err != nil {
+			return err
+		}
+
+		fmt.Printf("📚 Loading questions for track %s\n", track)
+		qs, err := questions.LoadAll(questionsDir, track)
+		if err != nil {
+			return err
+		}
+		selected = questions.Pick(qs, questionsPerSession)
+	}
+
+	sess.Questions = selected
 	if err := sess.Save(); err != nil {
 		return fmt.Errorf("could not save session: %w", err)
 	}
@@ -108,14 +146,18 @@ func runStart(cmd *cobra.Command, args []string) error {
 	fmt.Println("╚══════════════════════════════════════════╝")
 	fmt.Printf("\n  Track     : %s\n", track)
 	fmt.Printf("  Namespace : %s\n", namespace)
-	fmt.Printf("  Questions : %d\n", len(selected))
+	if sess.LLMMode {
+		fmt.Printf("  Mode      : LLM (infinite questions via %s)\n", flagOllamaModel)
+	} else {
+		fmt.Printf("  Questions : %d\n", len(selected))
+	}
 	fmt.Println()
 	fmt.Println("Run 'k8s-exam-simulator question' to see your first task.")
 
 	return nil
 }
 
-// randomID generates a short random hex string.
+// randomID generates a short random alphanumeric string.
 func randomID() string {
 	r := rand.New(rand.NewSource(time.Now().UnixNano()))
 	const chars = "abcdefghijklmnopqrstuvwxyz0123456789"
@@ -127,7 +169,7 @@ func randomID() string {
 }
 
 // findQuestionsDir looks for the questions directory starting from the
-// executable's location and then the current working directory.
+// current working directory and then the executable's location.
 func findQuestionsDir() (string, error) {
 	// Try current working directory first.
 	if cwd, err := os.Getwd(); err == nil {

@@ -23,28 +23,39 @@ func runQuestion(_ *cobra.Command, _ []string) error {
 	}
 
 	if sess.CurrentQuestion >= len(sess.Questions) {
-		fmt.Println("🎉 You have completed all questions! Run 'submit' to see your final score or 'end' to finish.")
+		if sess.LLMMode {
+			fmt.Println("⏳ The next question is being generated — run 'submit' to trigger generation after passing the current one.")
+		} else {
+			fmt.Println("🎉 You have completed all questions! Run 'submit' to see your final score or 'end' to finish.")
+		}
 		return nil
 	}
 
 	q := sess.Questions[sess.CurrentQuestion]
-	total := len(sess.Questions)
 	num := sess.CurrentQuestion + 1
+	total := len(sess.Questions)
+	if sess.LLMMode {
+		total = 0 // signals "infinite" to printQuestion
+	}
 
 	printQuestion(num, total, q.Title, q.Description)
 	return nil
 }
 
 // printQuestion renders a question in an exam-like format.
+// When total == 0 the task counter shows "Task N" (no upper bound, i.e. infinite mode).
 func printQuestion(num, total int, title, description string) {
 	divider := strings.Repeat("─", 50)
 
 	fmt.Println()
 	fmt.Println(divider)
-	fmt.Printf("  Task %d of %d: %s\n", num, total, title)
+	if total > 0 {
+		fmt.Printf("  Task %d of %d: %s\n", num, total, title)
+	} else {
+		fmt.Printf("  Task %d: %s\n", num, title)
+	}
 	fmt.Println(divider)
 	fmt.Println()
-	// Indent each line of the description.
 	for _, line := range strings.Split(strings.TrimRight(description, "\n"), "\n") {
 		fmt.Printf("  %s\n", line)
 	}
@@ -53,3 +64,4 @@ func printQuestion(num, total int, title, description string) {
 	fmt.Println()
 	fmt.Println("When ready, run 'k8s-exam-simulator submit' to validate your work.")
 }
+
