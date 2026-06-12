@@ -1,0 +1,18 @@
+id: cka-003
+title: Expose a Deployment as a Service
+description: |
+  Create a Deployment named "backend" with image "nginx:1.25" and 2 replicas,
+  then expose it as a ClusterIP Service named "backend-svc" on port 80.
+
+  Example commands:
+    kubectl create deployment backend --image=nginx:1.25 --replicas=2
+    kubectl expose deployment backend --name=backend-svc --port=80 --target-port=80
+
+validation:
+  checks:
+    - command: kubectl get deploy backend -o jsonpath='{.spec.replicas}'
+      expected: "2"
+    - command: kubectl get svc backend-svc -o jsonpath='{.spec.type}'
+      expected: "ClusterIP"
+    - command: kubectl get svc backend-svc -o jsonpath='{.spec.ports[0].port}'
+      expected: "80"
