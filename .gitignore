@@ -7,3 +7,6 @@ k8s-exam-simulator
 
 # macOS
 .DS_Store
+
+# Docker / Compose
+.env

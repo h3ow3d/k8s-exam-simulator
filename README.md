@@ -27,14 +27,106 @@ Two question modes are available:
 
 ## Requirements
 
-- Go 1.21+
+- [Docker](https://docs.docker.com/get-docker/) and [Docker Compose](https://docs.docker.com/compose/) (v2)
 - A running Kubernetes cluster (local like `kind`/`minikube`, or remote)
-- `kubectl` available in `$PATH`
-- **For LLM mode only:** [Ollama](https://ollama.com) running locally
+
+> **Alternatively**, you can build and run the simulator locally with Go 1.26+, `kubectl` in `$PATH`, and Ollama running separately. See [Local installation](#local-installation) below.
 
 ---
 
-## Installation
+## Quick start (Docker Compose)
+
+Everything — the simulator and the Ollama LLM — runs in the same Docker Compose stack.
+The simulator reaches your Kubernetes cluster through the kubeconfig you mount in.
+
+### 1. Clone and start the stack
+
+```bash
+git clone https://github.com/h3ow3d/k8s-exam-simulator.git
+cd k8s-exam-simulator
+
+# Starts Ollama, pulls the default model (llama3.2 ~2 GB), and builds the
+# simulator image. The first run takes a few minutes while the model downloads.
+docker compose up --build -d
+```
+
+The `model-pull` service runs once and exits after the model is ready.
+Ollama model weights are stored in a named Docker volume (`ollama-data`) and
+persist across restarts.
+
+### 2. Run exam commands
+
+Each command is issued with `docker compose run --rm simulator`:
+
+```bash
+# Start a session — static mode (YAML questions, no LLM required)
+docker compose run --rm simulator start --track cka
+
+# Start a session — LLM mode (infinite AI-generated questions)
+docker compose run --rm simulator start --track cka --llm
+
+# Read the current question
+docker compose run --rm simulator question
+
+# Submit your solution for validation
+docker compose run --rm simulator submit
+
+# End the session (deletes the exam namespace from your cluster)
+docker compose run --rm simulator end
+```
+
+Session state is saved to a named Docker volume (`exam-session`) and persists
+across `docker compose run` calls.
+
+### 3. Pointing at a different Kubernetes cluster
+
+By default the simulator mounts `~/.kube/config` into the container.
+Override this by setting `KUBECONFIG` in your shell or in a `.env` file:
+
+```bash
+# Using an environment variable
+KUBECONFIG=/path/to/my/cluster.kubeconfig docker compose run --rm simulator start --track cka --llm
+
+# Or create a .env file (git-ignored)
+echo "KUBECONFIG=/path/to/my/cluster.kubeconfig" > .env
+docker compose run --rm simulator start --track cka --llm
+```
+
+### 4. Changing the Ollama model
+
+The default model is `llama3.2`. To use a different model set `OLLAMA_MODEL`
+before starting the stack (it is used by both the `model-pull` and `simulator`
+services):
+
+```bash
+OLLAMA_MODEL=mistral docker compose up --build -d
+```
+
+Or add it to your `.env` file:
+
+```
+OLLAMA_MODEL=mistral
+```
+
+### Available `start` flags
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--kubeconfig` | `~/.kube/config` | Path to kubeconfig (inside the container) |
+| `--track` | `cka` | Exam track: `cka`, `ckad`, or `cks` |
+| `--llm` | `false` | Enable infinite LLM-generated questions |
+| `--ollama-url` | `http://ollama:11434`* | Ollama server address |
+| `--model` | `llama3.2`* | Any model pulled in Ollama (e.g. `mistral`, `gemma3`) |
+
+\* Default is read from the `OLLAMA_URL` / `OLLAMA_MODEL` environment variables
+set in `docker-compose.yml`. When running the binary directly (outside Docker)
+the fallback is `http://localhost:11434` / `llama3.2`.
+
+---
+
+## Local installation
+
+If you prefer to run the binary directly without Docker:
 
 ```bash
 git clone https://github.com/h3ow3d/k8s-exam-simulator.git
@@ -42,65 +134,23 @@ cd k8s-exam-simulator
 go build -o k8s-exam-simulator .
 ```
 
----
+You will also need `kubectl` in `$PATH` and, for LLM mode, Ollama running
+locally (`ollama serve`).
 
-## Usage
-
-### Static mode (offline, YAML questions)
+### Static mode
 
 ```bash
 ./k8s-exam-simulator start --kubeconfig ~/.kube/config --track cka
 ```
 
-Picks 4 random questions from the local `questions/cka/` directory.
-
----
-
-### LLM mode (infinite, AI-generated questions)
-
-#### 1. Install and start Ollama
+### LLM mode
 
 ```bash
-# Install Ollama — https://ollama.com
-curl -fsSL https://ollama.com/install.sh | sh
-
-# Pull a model (llama3.2 is the default, ~2 GB)
+# Pull a model first
 ollama pull llama3.2
 
-# Ollama starts automatically; or run it manually:
-ollama serve
+./k8s-exam-simulator start --track cka --llm
 ```
-
-#### 2. Start an exam session with LLM mode
-
-```bash
-./k8s-exam-simulator start \
-  --kubeconfig ~/.kube/config \
-  --track cka \
-  --llm
-```
-
-Optional flags:
-
-| Flag | Default | Description |
-|------|---------|-------------|
-| `--kubeconfig` | `~/.kube/config` | Path to kubeconfig |
-| `--track` | `cka` | Exam track: `cka`, `ckad`, or `cks` |
-| `--llm` | `false` | Enable infinite LLM-generated questions |
-| `--ollama-url` | `http://localhost:11434` | Ollama server address |
-| `--model` | `llama3.2` | Any model pulled in Ollama (e.g. `mistral`, `gemma3`) |
-
-Example with a different model:
-
-```bash
-./k8s-exam-simulator start --track ckad --llm --model mistral
-```
-
-In LLM mode:
-- Only the first question is generated at startup
-- Each time you pass a question, the **next one is generated on demand**
-- After every submission, Ollama provides **natural-language coaching feedback**
-- There is no question limit — keep practising as long as you like
 
 ---
 
@@ -108,21 +158,21 @@ In LLM mode:
 
 ```bash
 # 1. Start a session
-./k8s-exam-simulator start --track cka --llm
+docker compose run --rm simulator start --track cka --llm
 
 # 2. Read the current question
-./k8s-exam-simulator question
+docker compose run --rm simulator question
 
 # 3. Solve it in your cluster using kubectl
 kubectl create deployment web --image=nginx:1.25 --replicas=3 -n <exam-namespace>
 
 # 4. Submit and validate
-./k8s-exam-simulator submit
+docker compose run --rm simulator submit
 
 # 5. Repeat from step 2 until done
 
 # 6. End the session (deletes the namespace)
-./k8s-exam-simulator end
+docker compose run --rm simulator end
 ```
 
 ---
@@ -232,6 +282,12 @@ k8s-exam-simulator/
 
 ```bash
 go build ./...
+```
+
+Or with Docker:
+
+```bash
+docker compose build
 ```
 
 ## License

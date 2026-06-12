@@ -1,0 +1,49 @@
+services:
+  # ─── Ollama LLM ───────────────────────────────────────────────────────────
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama-data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:11434/api/tags"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  # ─── Model bootstrap (runs once, pulls the default model) ─────────────────
+  model-pull:
+    image: ollama/ollama:latest
+    depends_on:
+      ollama:
+        condition: service_healthy
+    volumes:
+      - ollama-data:/root/.ollama
+    environment:
+      - OLLAMA_HOST=http://ollama:11434
+    entrypoint: ["ollama", "pull", "${OLLAMA_MODEL:-llama3.2}"]
+    restart: "no"
+
+  # ─── k8s-exam-simulator CLI ───────────────────────────────────────────────
+  simulator:
+    build: .
+    stdin_open: true
+    tty: true
+    depends_on:
+      model-pull:
+        condition: service_completed_successfully
+    environment:
+      # Used as default --ollama-url when running with --llm
+      - OLLAMA_URL=http://ollama:11434
+      # Default model; override with --model or by setting OLLAMA_MODEL
+      - OLLAMA_MODEL=${OLLAMA_MODEL:-llama3.2}
+    volumes:
+      # Mount your kubeconfig so the simulator can talk to any cluster.
+      # Override by setting KUBECONFIG in your shell or a .env file.
+      - ${KUBECONFIG:-~/.kube/config}:/root/.kube/config:ro
+      # Persist session state across 'docker compose run' invocations.
+      - exam-session:/root/.k8s-exam
+
+volumes:
+  ollama-data:
+  exam-session:

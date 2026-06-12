@@ -44,8 +44,8 @@ func init() {
 	startCmd.Flags().StringVar(&flagKubeconfig, "kubeconfig", defaultKubeconfig(), "path to kubeconfig file")
 	startCmd.Flags().StringVar(&flagTrack, "track", "cka", "exam track: cka, ckad, or cks")
 	startCmd.Flags().BoolVar(&flagLLM, "llm", false, "generate questions with a local Ollama LLM (infinite questions)")
-	startCmd.Flags().StringVar(&flagOllamaURL, "ollama-url", "http://localhost:11434", "Ollama base URL")
-	startCmd.Flags().StringVar(&flagOllamaModel, "model", "llama3.2", "Ollama model name")
+	startCmd.Flags().StringVar(&flagOllamaURL, "ollama-url", ollamaDefaultURL(), "Ollama base URL")
+	startCmd.Flags().StringVar(&flagOllamaModel, "model", ollamaDefaultModel(), "Ollama model name")
 }
 
 func defaultKubeconfig() string {
@@ -186,4 +186,22 @@ func findQuestionsDir() (string, error) {
 		}
 	}
 	return "", fmt.Errorf("could not locate questions directory — make sure you run the binary from the project root")
+}
+
+// ollamaDefaultURL returns the Ollama base URL, preferring the OLLAMA_URL
+// environment variable so that Docker Compose can wire services automatically.
+func ollamaDefaultURL() string {
+	if u := os.Getenv("OLLAMA_URL"); u != "" {
+		return u
+	}
+	return "http://localhost:11434"
+}
+
+// ollamaDefaultModel returns the Ollama model name, preferring the
+// OLLAMA_MODEL environment variable set in docker-compose.yml.
+func ollamaDefaultModel() string {
+	if m := os.Getenv("OLLAMA_MODEL"); m != "" {
+		return m
+	}
+	return "llama3.2"
 }
